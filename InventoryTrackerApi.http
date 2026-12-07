@@ -1,0 +1,57 @@
+@InventoryTrackerApi_HostAddress = http://localhost:5105
+
+GET {{InventoryTrackerApi_HostAddress}}/api/inventory?page=1&pageSize=10
+
+###
+DELETE {{InventoryTrackerApi_HostAddress}}/api/inventory/11
+
+###
+POST {{InventoryTrackerApi_HostAddress}}/api/inventory
+Content-Type: application/json
+
+{
+  "name": "Item 1",
+  "quantity": 10,
+  "location": "Warehouse A"
+}
+
+###
+GET {{InventoryTrackerApi_HostAddress}}/api/orders?page=1&pageSize=10
+
+###
+POST {{InventoryTrackerApi_HostAddress}}/api/orders
+Content-Type: application/json
+
+{
+    "customerName": "John Doe",
+    "datePlaced": "2024-06-01T10:00:00Z",
+    "items": [
+        {
+            "name": "Item 1",
+            "quantity": 2,
+            "location": "Warehouse A"
+        },
+        {
+            "name": "Item 2",
+            "quantity": 1,
+            "location": "Warehouse B"
+        }
+    ]
+}
+
+###
+# Expected: 400 — orders accept new items only, not existing inventory ids
+POST {{InventoryTrackerApi_HostAddress}}/api/orders
+Content-Type: application/json
+
+{
+    "customerName": "John Doe",
+    "items": [
+        {
+            "itemId": 2,
+            "name": "Widget B",
+            "quantity": 1,
+            "location": "Aisle 2"
+        }
+    ]
+}
