@@ -3,9 +3,11 @@ using InventoryTrackerApi.Dtos;
 using InventoryTrackerApi.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
 
 namespace InventoryTrackerApi.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class InventoryController : ControllerBase
@@ -102,6 +104,7 @@ public class InventoryController : ControllerBase
         return CreatedAtAction(nameof(GetInventoryItem), new { id = item.ItemId }, response);
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteInventoryItem(int id, CancellationToken ct)
     {
