@@ -1,13 +1,37 @@
 @InventoryTrackerApi_HostAddress = http://localhost:5105
 
+### Register a user (required once; Admin is granted by startup seeding)
+POST {{InventoryTrackerApi_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+    "username": "testuser",
+    "email": "testuser@example.com",
+    "password": "Test@1234"
+}
+
+###
+# @name login
+POST {{InventoryTrackerApi_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+    "username": "testuser",
+    "password": "Test@1234"
+}
+
+###
 GET {{InventoryTrackerApi_HostAddress}}/api/inventory?page=1&pageSize=10
+Authorization: Bearer {{login.response.body.$.token}}
 
 ###
 DELETE {{InventoryTrackerApi_HostAddress}}/api/inventory/11
+Authorization: Bearer {{login.response.body.$.token}}
 
 ###
 POST {{InventoryTrackerApi_HostAddress}}/api/inventory
 Content-Type: application/json
+Authorization: Bearer {{login.response.body.$.token}}
 
 {
   "name": "Item 1",
@@ -17,10 +41,12 @@ Content-Type: application/json
 
 ###
 GET {{InventoryTrackerApi_HostAddress}}/api/orders?page=1&pageSize=10
+Authorization: Bearer {{login.response.body.$.token}}
 
 ###
 POST {{InventoryTrackerApi_HostAddress}}/api/orders
 Content-Type: application/json
+Authorization: Bearer {{login.response.body.$.token}}
 
 {
     "customerName": "John Doe",
@@ -43,6 +69,7 @@ Content-Type: application/json
 # Expected: 400 — orders accept new items only, not existing inventory ids
 POST {{InventoryTrackerApi_HostAddress}}/api/orders
 Content-Type: application/json
+Authorization: Bearer {{login.response.body.$.token}}
 
 {
     "customerName": "John Doe",
