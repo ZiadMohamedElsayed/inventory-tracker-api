@@ -261,7 +261,8 @@ namespace InventoryTrackerApi.Migrations
                 {
                     b.HasOne("InventoryTrackerApi.Models.Order", null)
                         .WithMany("Items")
-                        .HasForeignKey("OrderId");
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
