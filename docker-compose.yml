@@ -1,4 +1,20 @@
 services:
+  db:
+    image: postgres:17-alpine
+    container_name: inventorytracker-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-inventory}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   api:
     build:
       context: .
@@ -11,10 +27,16 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       # Required: copy .env.example to .env and set JWT_KEY.
       Jwt__Key: ${JWT_KEY:?Set JWT_KEY in .env or the environment}
-      ConnectionStrings__InventoryTrackerApi: Data Source=/data/inventorytracker.db
-    volumes:
-      - inventory-data:/data
+      ConnectionStrings__InventoryTrackerApi: "Host=db;Port=5432;Database=${POSTGRES_DB:-inventory};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      Database__MigrateOnStartup: "true"
+      # Optional: create/promote an admin on startup instead of registering one.
+      Seed__Admin__Enabled: ${SEED_ADMIN_ENABLED:-false}
+      Seed__Admin__UserName: ${SEED_ADMIN_USERNAME:-admin}
+      Seed__Admin__Password: ${SEED_ADMIN_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
-  inventory-data:
+  pgdata:
