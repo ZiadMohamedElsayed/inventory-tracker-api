@@ -83,3 +83,6 @@ app.UseHttpsRedirection();
 app.MapControllers();
 
 app.Run();
+
+// Exposes the implicit top-level Program class to the integration test project.
+public partial class Program { }
