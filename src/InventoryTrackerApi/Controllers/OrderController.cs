@@ -141,10 +141,22 @@ public class OrdersController : ControllerBase
             });
         }
 
+        // PostgreSQL stores this as `timestamp with time zone` and Npgsql
+        // refuses a DateTime with Kind=Unspecified, so require an explicit
+        // offset (or no value, which defaults to UtcNow).
+        if (request.DatePlaced is { Kind: DateTimeKind.Unspecified })
+        {
+            return BadRequest(new
+            {
+                message = "datePlaced must include a timezone offset, " +
+                          "for example 2026-12-08T10:00:00Z."
+            });
+        }
+
         var order = new Order
         {
             CustomerName = request.CustomerName,
-            DatePlaced = request.DatePlaced ?? DateTime.UtcNow,
+            DatePlaced = request.DatePlaced?.ToUniversalTime() ?? DateTime.UtcNow,
             Items = request.Items.Select(i => new InventoryItem
             {
                 Name = i.Name,
