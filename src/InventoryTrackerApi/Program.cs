@@ -14,12 +14,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
 builder.Services.AddControllers();
 builder.Services.AddScoped<ITokenService, TokenService>();
+
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
 });
+
 builder.Services.AddDbContext<InventoryTrackerContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("InventoryTrackerApi")));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("InventoryTrackerApi"))
+    .UseSnakeCaseNamingConvention());
+
 builder.Services.AddIdentityCore<ApplicationUser>()
     .AddRoles<IdentityRole>()
     .AddSignInManager()
@@ -46,7 +50,7 @@ builder.Services.AddMemoryCache();
 
 var app = builder.Build();
 
-// Containers enable this so a fresh volume gets the schema on first start.
+// Containers enable this so a fresh database gets the schema on first start.
 // Local development keeps using `dotnet ef database update`.
 if (builder.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
