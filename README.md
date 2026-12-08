@@ -31,6 +31,7 @@ The project intentionally follows production-style practices rather than the sho
 - ✅ In-memory caching for read endpoints with version-based invalidation
 - ✅ Response compression
 - ✅ OpenAPI document in Development
+- ✅ Automated integration tests (xUnit + `WebApplicationFactory`)
 - ✅ Ready-to-run HTTP request collection (`InventoryTrackerApi.http`)
 
 ---
@@ -47,6 +48,7 @@ The project intentionally follows production-style practices rather than the sho
 | Auth | JWT bearer tokens (HS256) |
 | Caching | `IMemoryCache` |
 | Docs | Built-in OpenAPI |
+| Testing | xUnit + `WebApplicationFactory` + SQLite in-memory |
 | Tooling | `dotnet-ef`, user secrets |
 
 ---
@@ -71,7 +73,10 @@ InventoryTrackerApi/
 │   ├── CacheKeys.cs               # Cache keys + version helpers
 │   └── TokenService.cs            # JWT creation
 ├── Properties/launchSettings.json
+├── tests/
+│   └── InventoryTrackerApi.Tests/ # xUnit integration tests
 ├── Program.cs                     # Service wiring + startup seeding
+├── InventoryTrackerApi.slnx       # Solution (API + tests)
 ├── InventoryTrackerApi.http       # Example requests
 ├── appsettings.json
 └── InventoryTrackerApi.csproj
@@ -155,6 +160,20 @@ The default `http` profile listens on **http://localhost:5105**.
 ### 5. Try it out
 
 Open [`InventoryTrackerApi.http`](InventoryTrackerApi.http) in Visual Studio, VS Code (REST Client), or Rider. It logs in first and reuses the returned token for the protected requests.
+
+### 6. Run the tests
+
+```bash
+dotnet test
+```
+
+The test project boots the real API in memory with `WebApplicationFactory` and gives every test its own SQLite in-memory database. It does not need the dev database, your user secrets, or a running server. The suite covers authentication, role-based authorization, validation, pagination, and cache invalidation — including order deletion releasing its items.
+
+To run only the test project:
+
+```bash
+dotnet test tests/InventoryTrackerApi.Tests/InventoryTrackerApi.Tests.csproj
+```
 
 ---
 
@@ -360,7 +379,7 @@ A few decisions are worth calling out:
 This is a learning project, so the scope is deliberately focused:
 
 - No update (`PUT`/`PATCH`) endpoints yet.
-- No automated test project.
+- Tests are integration-level; there are no isolated unit tests for individual services.
 - `IMemoryCache` is per-process; a distributed cache such as Redis would be needed to scale out.
 - No refresh tokens or token revocation list.
 - No rate limiting or request throttling.
