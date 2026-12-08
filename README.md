@@ -32,6 +32,7 @@ The project intentionally follows production-style practices rather than the sho
 - ✅ Response compression
 - ✅ OpenAPI document in Development
 - ✅ Automated integration tests (xUnit + `WebApplicationFactory`)
+- ✅ GitHub Actions CI: tests plus a container build on every push and PR
 - ✅ Ready-to-run HTTP request collection (`InventoryTrackerApi.http`)
 
 ---
@@ -50,6 +51,7 @@ The project intentionally follows production-style practices rather than the sho
 | Docs | Built-in OpenAPI |
 | Testing | xUnit + `WebApplicationFactory` + SQLite in-memory |
 | Containerization | Docker multi-stage build + Compose |
+| CI | GitHub Actions |
 | Tooling | `dotnet-ef`, user secrets |
 
 ---
@@ -82,6 +84,7 @@ InventoryTrackerApi/
 │       └── Program.cs                     # Service wiring + startup seeding
 ├── tests/
 │   └── InventoryTrackerApi.Tests/         # xUnit integration tests
+├── .github/workflows/ci.yml               # CI: build, test, container image
 ├── .dockerignore
 ├── .env.example                           # Compose environment template
 ├── Dockerfile                             # Multi-stage build
@@ -182,6 +185,19 @@ To run only the test project:
 ```bash
 dotnet test tests/InventoryTrackerApi.Tests/InventoryTrackerApi.Tests.csproj
 ```
+
+---
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request to `dev` and `main`. It has two jobs:
+
+1. **Build and test** — checks out the repo, installs the .NET 10 SDK, restores, builds in `Release`, and runs the test suite. The TRX results are uploaded as a workflow artifact.
+2. **Build container image** — after the tests pass, runs `docker build` to prove the `Dockerfile` still produces a working image from the `src/` layout.
+
+The tests need no external services: each one runs against its own SQLite in-memory database, so the job finishes in well under a minute.
+
+Superseded runs on the same branch are cancelled automatically.
 
 ---
 
@@ -429,7 +445,7 @@ This is a learning project, so the scope is deliberately focused:
 - No refresh tokens or token revocation list.
 - No rate limiting or request throttling.
 - SQLite is used for simplicity; the EF Core model can target SQL Server or PostgreSQL with a provider change.
-- No CI pipeline yet.
+- CI runs tests and builds the image, but there is no automated deployment or registry push.
 
 ---
 
