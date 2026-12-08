@@ -46,6 +46,17 @@ builder.Services.AddMemoryCache();
 
 var app = builder.Build();
 
+// Containers enable this so a fresh volume gets the schema on first start.
+// Local development keeps using `dotnet ef database update`.
+if (builder.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    using (var scope = app.Services.CreateScope())
+    {
+        var context = scope.ServiceProvider.GetRequiredService<InventoryTrackerContext>();
+        await context.Database.MigrateAsync();
+    }
+}
+
 using (var scope = app.Services.CreateScope())
 {
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();

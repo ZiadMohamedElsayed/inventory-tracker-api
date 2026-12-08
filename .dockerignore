@@ -1,0 +1,29 @@
+# Build output and local tooling
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/.idea/
+
+# Git metadata
+.git/
+.gitignore
+
+# Tests are not needed in the runtime image
+tests/
+
+# Local database and secrets
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+secrets.json
+appsettings.*.local.json
+
+# Container and docs files
+Dockerfile
+.dockerignore
+docker-compose*.yml
+README.md
+InventoryTrackerApi.http

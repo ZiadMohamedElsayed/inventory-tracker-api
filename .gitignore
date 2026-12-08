@@ -491,3 +491,4 @@ appsettings.*.local.json
 secrets.json
 .env
 .env.*
+!.env.example
