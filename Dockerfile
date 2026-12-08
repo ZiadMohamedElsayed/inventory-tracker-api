@@ -20,13 +20,10 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 ENV ASPNETCORE_URLS=http://+:8080 \
-    Database__MigrateOnStartup=true \
-    ConnectionStrings__InventoryTrackerApi="Data Source=/data/inventorytracker.db"
+    Database__MigrateOnStartup=true
 
 EXPOSE 8080
 
-# SQLite lives on a volume so data survives container replacement.
-RUN mkdir -p /data && chown -R $APP_UID /data
 USER $APP_UID
 
 COPY --from=build /app/publish ./

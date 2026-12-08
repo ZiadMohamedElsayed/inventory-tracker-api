@@ -14,12 +14,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
 builder.Services.AddControllers();
 builder.Services.AddScoped<ITokenService, TokenService>();
+
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
 });
+
 builder.Services.AddDbContext<InventoryTrackerContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("InventoryTrackerApi")));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("InventoryTrackerApi"))
+    .UseSnakeCaseNamingConvention());
+
 builder.Services.AddIdentityCore<ApplicationUser>()
     .AddRoles<IdentityRole>()
     .AddSignInManager()
@@ -46,7 +50,7 @@ builder.Services.AddMemoryCache();
 
 var app = builder.Build();
 
-// Containers enable this so a fresh volume gets the schema on first start.
+// Containers enable this so a fresh database gets the schema on first start.
 // Local development keeps using `dotnet ef database update`.
 if (builder.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
@@ -73,10 +77,32 @@ using (var scope = app.Services.CreateScope())
         }
     }
     
-    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-    var admin = await userManager.FindByNameAsync("testuser");
-    if (admin is not null && !await userManager.IsInRoleAsync(admin, "Admin"))
-        await userManager.AddToRoleAsync(admin, "Admin");
+    // Optionally bootstrap an admin account from configuration. This creates
+    // the user if it does not exist, so it works on a fresh database without
+    // requiring a registration followed by a restart. Disabled by default.
+    if (builder.Configuration.GetValue<bool>("Seed:Admin:Enabled"))
+    {
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var userName = builder.Configuration["Seed:Admin:UserName"] ?? "admin";
+        var password = builder.Configuration["Seed:Admin:Password"]
+            ?? throw new InvalidOperationException(
+                "Seed:Admin:Password is required when Seed:Admin:Enabled is true.");
+        var email = builder.Configuration["Seed:Admin:Email"] ?? $"{userName}@example.com";
+
+        var admin = await userManager.FindByNameAsync(userName);
+        if (admin is null)
+        {
+            admin = new ApplicationUser { UserName = userName, Email = email };
+            var created = await userManager.CreateAsync(admin, password);
+            if (!created.Succeeded)
+                throw new InvalidOperationException(
+                    $"Could not create admin user '{userName}': " +
+                    string.Join("; ", created.Errors.Select(e => e.Description)));
+        }
+
+        if (!await userManager.IsInRoleAsync(admin, "Admin"))
+            await userManager.AddToRoleAsync(admin, "Admin");
+    }
 }
 
 // Configure the HTTP request pipeline.
