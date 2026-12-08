@@ -49,6 +49,7 @@ The project intentionally follows production-style practices rather than the sho
 | Caching | `IMemoryCache` |
 | Docs | Built-in OpenAPI |
 | Testing | xUnit + `WebApplicationFactory` + SQLite in-memory |
+| Containerization | Docker multi-stage build + Compose |
 | Tooling | `dotnet-ef`, user secrets |
 
 ---
@@ -75,6 +76,10 @@ InventoryTrackerApi/
 ├── Properties/launchSettings.json
 ├── tests/
 │   └── InventoryTrackerApi.Tests/ # xUnit integration tests
+├── .dockerignore
+├── .env.example                   # Compose environment template
+├── Dockerfile                     # Multi-stage build
+├── docker-compose.yml
 ├── Program.cs                     # Service wiring + startup seeding
 ├── InventoryTrackerApi.slnx       # Solution (API + tests)
 ├── InventoryTrackerApi.http       # Example requests
@@ -177,6 +182,42 @@ dotnet test tests/InventoryTrackerApi.Tests/InventoryTrackerApi.Tests.csproj
 
 ---
 
+## Run with Docker
+
+The `Dockerfile` is a multi-stage build: an SDK stage restores and publishes the app, and a smaller ASP.NET runtime image runs it. SQLite data lives in `/data`, mapped to the `inventory-data` named volume.
+
+### With Compose
+
+1. Create your environment file and set a signing key:
+
+```bash
+cp .env.example .env
+# edit .env and set JWT_KEY (or run: openssl rand -base64 48)
+```
+
+2. Build and start:
+
+```bash
+docker compose up --build
+```
+
+The API is available at **http://localhost:8080**.
+
+The container sets `Database__MigrateOnStartup=true`, so a fresh volume gets the schema automatically. The database survives `docker compose down` / `up`; run `docker compose down -v` to delete the volume and start over.
+
+### Without Compose
+
+```bash
+docker build -t inventorytracker-api .
+docker run -d --name inventorytracker-api \
+  -p 8080:8080 \
+  -e Jwt__Key="<at-least-32-character-key>" \
+  -v inventory-data:/data \
+  inventorytracker-api
+```
+
+---
+
 ## Configuration
 
 `appsettings.json` contains non-secret settings:
@@ -197,6 +238,7 @@ dotnet test tests/InventoryTrackerApi.Tests/InventoryTrackerApi.Tests.csproj
 | Setting | Purpose |
 |---|---|
 | `ConnectionStrings:InventoryTrackerApi` | SQLite connection string |
+| `Database:MigrateOnStartup` | Apply migrations at startup (default `false`; enabled in Docker) |
 | `Jwt:Issuer` / `Jwt:Audience` | Token validation values |
 | `Jwt:ExpiryMinutes` | Token lifetime (default 60) |
 | `Jwt:Key` | **User secret**, never committed |
@@ -384,7 +426,7 @@ This is a learning project, so the scope is deliberately focused:
 - No refresh tokens or token revocation list.
 - No rate limiting or request throttling.
 - SQLite is used for simplicity; the EF Core model can target SQL Server or PostgreSQL with a provider change.
-- No Docker or CI pipeline.
+- No CI pipeline yet.
 
 ---
 
