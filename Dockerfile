@@ -5,11 +5,11 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # Restore first so Docker can cache the package layer.
-COPY InventoryTrackerApi.csproj ./
-RUN dotnet restore InventoryTrackerApi.csproj
+COPY src/InventoryTrackerApi/InventoryTrackerApi.csproj src/InventoryTrackerApi/
+RUN dotnet restore src/InventoryTrackerApi/InventoryTrackerApi.csproj
 
 COPY . ./
-RUN dotnet publish InventoryTrackerApi.csproj \
+RUN dotnet publish src/InventoryTrackerApi/InventoryTrackerApi.csproj \
     --configuration Release \
     --output /app/publish \
     --no-restore \

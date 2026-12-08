@@ -1,6 +1,8 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/InventoryTrackerApi/InventoryTrackerApi.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/InventoryTrackerApi.Tests/InventoryTrackerApi.Tests.csproj" />
   </Folder>
-  <Project Path="InventoryTrackerApi.csproj" />
 </Solution>

@@ -58,33 +58,36 @@ The project intentionally follows production-style practices rather than the sho
 
 ```
 InventoryTrackerApi/
-├── Controllers/
-│   ├── AuthController.cs          # Register and login endpoints
-│   ├── InventoryController.cs     # Inventory CRUD endpoints
-│   └── OrderController.cs         # Order endpoints
-├── Data/
-│   └── InventoryTrackerContext.cs # EF Core context + relationship config
-├── Dtos/                          # Request/response contracts + pagination
-├── Migrations/                    # EF Core migration history
-├── Models/
-│   ├── ApplicationUser.cs         # Identity user
-│   ├── InventoryItem.cs           # Inventory entity
-│   └── Order.cs                   # Order entity
-├── Services/
-│   ├── CacheKeys.cs               # Cache keys + version helpers
-│   └── TokenService.cs            # JWT creation
-├── Properties/launchSettings.json
+├── src/
+│   └── InventoryTrackerApi/
+│       ├── Controllers/
+│       │   ├── AuthController.cs          # Register and login endpoints
+│       │   ├── InventoryController.cs     # Inventory CRUD endpoints
+│       │   └── OrderController.cs         # Order endpoints
+│       ├── Data/
+│       │   └── InventoryTrackerContext.cs # EF Core context + relationship config
+│       ├── Dtos/                          # Request/response contracts + pagination
+│       ├── Migrations/                    # EF Core migration history
+│       ├── Models/
+│       │   ├── ApplicationUser.cs         # Identity user
+│       │   ├── InventoryItem.cs           # Inventory entity
+│       │   └── Order.cs                   # Order entity
+│       ├── Services/
+│       │   ├── CacheKeys.cs               # Cache keys + version helpers
+│       │   └── TokenService.cs            # JWT creation
+│       ├── Properties/launchSettings.json
+│       ├── appsettings.json
+│       ├── InventoryTrackerApi.http       # Example requests
+│       ├── InventoryTrackerApi.csproj
+│       └── Program.cs                     # Service wiring + startup seeding
 ├── tests/
-│   └── InventoryTrackerApi.Tests/ # xUnit integration tests
+│   └── InventoryTrackerApi.Tests/         # xUnit integration tests
 ├── .dockerignore
-├── .env.example                   # Compose environment template
-├── Dockerfile                     # Multi-stage build
+├── .env.example                           # Compose environment template
+├── Dockerfile                             # Multi-stage build
 ├── docker-compose.yml
-├── Program.cs                     # Service wiring + startup seeding
-├── InventoryTrackerApi.slnx       # Solution (API + tests)
-├── InventoryTrackerApi.http       # Example requests
-├── appsettings.json
-└── InventoryTrackerApi.csproj
+├── InventoryTrackerApi.slnx               # Solution (API + tests)
+└── README.md
 ```
 
 ---
@@ -146,25 +149,25 @@ dotnet user-secrets set "Jwt:Key" "$(openssl rand -base64 48)"
 ### 3. Create the database
 
 ```bash
-dotnet ef database update
+dotnet ef database update --project src/InventoryTrackerApi
 ```
 
-This creates `inventorytracker.db` (git-ignored) and applies all migrations.
+This creates `src/InventoryTrackerApi/inventorytracker.db` (git-ignored) and applies all migrations.
 
 ### 4. Run the API
 
 ```bash
-dotnet run
+dotnet run --project src/InventoryTrackerApi
 ```
 
 The default `http` profile listens on **http://localhost:5105**.
 
 - OpenAPI document: `http://localhost:5105/openapi/v1.json`
-- HTTPS profile: `dotnet run --launch-profile https` → `https://localhost:7116`
+- HTTPS profile: `dotnet run --project src/InventoryTrackerApi --launch-profile https` → `https://localhost:7116`
 
 ### 5. Try it out
 
-Open [`InventoryTrackerApi.http`](InventoryTrackerApi.http) in Visual Studio, VS Code (REST Client), or Rider. It logs in first and reuses the returned token for the protected requests.
+Open [`src/InventoryTrackerApi/InventoryTrackerApi.http`](src/InventoryTrackerApi/InventoryTrackerApi.http) in Visual Studio, VS Code (REST Client), or Rider. It logs in first and reuses the returned token for the protected requests.
 
 ### 6. Run the tests
 

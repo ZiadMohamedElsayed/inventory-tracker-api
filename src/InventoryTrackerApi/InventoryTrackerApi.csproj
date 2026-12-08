@@ -8,8 +8,6 @@
     <RootNamespace>InventoryTrackerApi</RootNamespace>
     <Product>Inventory Tracker API</Product>
     <UserSecretsId>f4f6eab8-d83c-4893-94f4-8e02ab3cff19</UserSecretsId>
-    <!-- The test project lives under tests/; keep it out of the API's globs. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

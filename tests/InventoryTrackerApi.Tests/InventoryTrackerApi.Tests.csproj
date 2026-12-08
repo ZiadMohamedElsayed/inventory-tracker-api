@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\InventoryTrackerApi.csproj" />
+    <ProjectReference Include="..\..\src\InventoryTrackerApi\InventoryTrackerApi.csproj" />
   </ItemGroup>
 
 </Project>
