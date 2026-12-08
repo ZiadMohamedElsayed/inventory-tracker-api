@@ -1,9 +1,11 @@
 using InventoryTrackerApi.Data;
 using InventoryTrackerApi.Dtos;
 using InventoryTrackerApi.Models;
+using InventoryTrackerApi.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace InventoryTrackerApi.Controllers;
 
@@ -12,12 +14,22 @@ namespace InventoryTrackerApi.Controllers;
 [Route("api/[controller]")]
 public class OrdersController : ControllerBase
 {
-    private readonly InventoryTrackerContext _context;
+    private static readonly TimeSpan CacheSlidingExpiration = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CacheAbsoluteExpiration = TimeSpan.FromMinutes(15);
 
-    public OrdersController(InventoryTrackerContext context)
+    private readonly InventoryTrackerContext _context;
+    private readonly IMemoryCache _cache;
+
+    public OrdersController(InventoryTrackerContext context, IMemoryCache cache)
     {
         _context = context;
+        _cache = cache;
     }
+
+    private static MemoryCacheEntryOptions CreateCacheOptions() =>
+        new MemoryCacheEntryOptions()
+            .SetSlidingExpiration(CacheSlidingExpiration)
+            .SetAbsoluteExpiration(CacheAbsoluteExpiration);
 
     [HttpGet]
     public async Task<ActionResult<PagedResult<OrderResponse>>> GetOrders(
@@ -26,6 +38,14 @@ public class OrdersController : ControllerBase
         CancellationToken ct = default)
     {
         (page, pageSize) = Pagination.Normalize(page, pageSize);
+
+        var cacheKey = CacheKeys.OrderList(
+            page, pageSize, _cache.GetVersion(CacheKeys.OrderListVersion));
+
+        if (_cache.TryGetValue(cacheKey, out PagedResult<OrderResponse>? cachedResult))
+        {
+            return Ok(cachedResult);
+        }
 
         var query = _context.Orders.AsNoTracking();
 
@@ -49,18 +69,28 @@ public class OrdersController : ControllerBase
             })
             .ToListAsync(ct);
 
-        return Ok(new PagedResult<OrderResponse>
+        var result = new PagedResult<OrderResponse>
         {
             Items = orders,
             Page = page,
             PageSize = pageSize,
             TotalCount = totalCount
-        });
+        };
+
+        _cache.Set(cacheKey, result, CreateCacheOptions());
+
+        return Ok(result);
     }
 
     [HttpGet("{id}")]
     public async Task<ActionResult<OrderResponse>> GetOrder(int id, CancellationToken ct)
     {
+        var cacheKey = CacheKeys.Order(id);
+        if (_cache.TryGetValue(cacheKey, out OrderResponse? cachedOrder))
+        {
+            return Ok(cachedOrder);
+        }
+
         var order = await _context.Orders
             .AsNoTracking()
             .Where(o => o.OrderId == id)
@@ -83,6 +113,8 @@ public class OrdersController : ControllerBase
         {
             return NotFound();
         }
+
+        _cache.Set(cacheKey, order, CreateCacheOptions());
 
         return Ok(order);
     }
@@ -138,6 +170,13 @@ public class OrdersController : ControllerBase
             }).ToList()
         };
 
+        _cache.Set(CacheKeys.Order(order.OrderId), response, CreateCacheOptions());
+        _cache.BumpVersion(CacheKeys.OrderListVersion);
+
+        // Creating an order also inserts new inventory rows, so the inventory
+        // list is stale as well.
+        _cache.BumpVersion(CacheKeys.InventoryListVersion);
+
         return CreatedAtAction(nameof(GetOrder), new { id = order.OrderId }, response);
     }
 
@@ -145,8 +184,14 @@ public class OrdersController : ControllerBase
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteOrder(int id, CancellationToken ct)
     {
-        // The database FK is ON DELETE SET NULL, so the order's items are
-        // released back to inventory without loading them into memory.
+        // Deleting an order releases its items back to inventory (the FK is
+        // ON DELETE SET NULL), so collect the affected ids first and evict their
+        // cached entries afterwards.
+        var itemIds = await _context.InventoryItems
+            .Where(i => i.OrderId == id)
+            .Select(i => i.ItemId)
+            .ToListAsync(ct);
+
         var deleted = await _context.Orders
             .Where(o => o.OrderId == id)
             .ExecuteDeleteAsync(ct);
@@ -155,6 +200,15 @@ public class OrdersController : ControllerBase
         {
             return NotFound();
         }
+
+        _cache.Remove(CacheKeys.Order(id));
+        foreach (var itemId in itemIds)
+        {
+            _cache.Remove(CacheKeys.InventoryItem(itemId));
+        }
+
+        _cache.BumpVersion(CacheKeys.OrderListVersion);
+        _cache.BumpVersion(CacheKeys.InventoryListVersion);
 
         return NoContent();
     }

@@ -1,9 +1,11 @@
 using InventoryTrackerApi.Data;
 using InventoryTrackerApi.Dtos;
 using InventoryTrackerApi.Models;
+using InventoryTrackerApi.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace InventoryTrackerApi.Controllers;
 
@@ -12,12 +14,22 @@ namespace InventoryTrackerApi.Controllers;
 [Route("api/[controller]")]
 public class InventoryController : ControllerBase
 {
-    private readonly InventoryTrackerContext _context;
+    private static readonly TimeSpan CacheSlidingExpiration = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CacheAbsoluteExpiration = TimeSpan.FromMinutes(15);
 
-    public InventoryController(InventoryTrackerContext context)
+    private readonly InventoryTrackerContext _context;
+    private readonly IMemoryCache _cache;
+
+    public InventoryController(InventoryTrackerContext context, IMemoryCache cache)
     {
         _context = context;
+        _cache = cache;
     }
+
+    private static MemoryCacheEntryOptions CreateCacheOptions() =>
+        new MemoryCacheEntryOptions()
+            .SetSlidingExpiration(CacheSlidingExpiration)
+            .SetAbsoluteExpiration(CacheAbsoluteExpiration);
 
     [HttpGet]
     public async Task<ActionResult<PagedResult<InventoryItemResponse>>> GetInventoryItems(
@@ -26,6 +38,14 @@ public class InventoryController : ControllerBase
         CancellationToken ct = default)
     {
         (page, pageSize) = Pagination.Normalize(page, pageSize);
+
+        var cacheKey = CacheKeys.InventoryList(
+            page, pageSize, _cache.GetVersion(CacheKeys.InventoryListVersion));
+
+        if (_cache.TryGetValue(cacheKey, out PagedResult<InventoryItemResponse>? cachedResult))
+        {
+            return Ok(cachedResult);
+        }
 
         var query = _context.InventoryItems.AsNoTracking();
 
@@ -44,18 +64,28 @@ public class InventoryController : ControllerBase
             })
             .ToListAsync(ct);
 
-        return Ok(new PagedResult<InventoryItemResponse>
+        var result = new PagedResult<InventoryItemResponse>
         {
             Items = items,
             Page = page,
             PageSize = pageSize,
             TotalCount = totalCount
-        });
+        };
+
+        _cache.Set(cacheKey, result, CreateCacheOptions());
+
+        return Ok(result);
     }
 
     [HttpGet("{id}")]
     public async Task<ActionResult<InventoryItemResponse>> GetInventoryItem(int id, CancellationToken ct)
     {
+        var cacheKey = CacheKeys.InventoryItem(id);
+        if (_cache.TryGetValue(cacheKey, out InventoryItemResponse? cachedItem))
+        {
+            return Ok(cachedItem);
+        }
+
         var item = await _context.InventoryItems
             .AsNoTracking()
             .Where(i => i.ItemId == id)
@@ -73,6 +103,8 @@ public class InventoryController : ControllerBase
         {
             return NotFound();
         }
+
+        _cache.Set(cacheKey, item, CreateCacheOptions());
 
         return Ok(item);
     }
@@ -101,6 +133,9 @@ public class InventoryController : ControllerBase
             OrderId = item.OrderId
         };
 
+        _cache.Set(CacheKeys.InventoryItem(item.ItemId), response, CreateCacheOptions());
+        _cache.BumpVersion(CacheKeys.InventoryListVersion);
+
         return CreatedAtAction(nameof(GetInventoryItem), new { id = item.ItemId }, response);
     }
 
@@ -116,6 +151,9 @@ public class InventoryController : ControllerBase
         {
             return NotFound();
         }
+
+        _cache.Remove(CacheKeys.InventoryItem(id));
+        _cache.BumpVersion(CacheKeys.InventoryListVersion);
 
         return NoContent();
     }
