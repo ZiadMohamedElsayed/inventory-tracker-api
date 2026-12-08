@@ -1,6 +1,6 @@
 # Inventory Tracker API
 
-A RESTful inventory and order management API built with **ASP.NET Core 10**, **Entity Framework Core**, **SQLite**, and **JWT authentication**.
+A RESTful inventory and order management API built with **ASP.NET Core 10**, **Entity Framework Core**, **PostgreSQL**, and **JWT authentication**.
 
 This repository is the **final project (capstone) of the Microsoft Back-End Developer Professional Certificate**. It brings together the core skills from the program — C# and .NET, ASP.NET Core web APIs, EF Core data access, database migrations, authentication and authorization, validation, and performance-minded API design — in a single working application.
 
@@ -24,7 +24,7 @@ The project intentionally follows production-style practices rather than the sho
 - ✅ JWT bearer authentication with ASP.NET Core Identity
 - ✅ Role-based authorization (`Admin` / `User`)
 - ✅ Account lockout after repeated failed logins
-- ✅ EF Core migrations with a SQLite database
+- ✅ EF Core migrations with a PostgreSQL database
 - ✅ Request validation via data annotations
 - ✅ Pagination with normalized page and page size
 - ✅ DTO projections (no entity graphs leaked to clients, no N+1 queries)
@@ -32,7 +32,7 @@ The project intentionally follows production-style practices rather than the sho
 - ✅ Response compression
 - ✅ OpenAPI document in Development
 - ✅ Automated integration tests (xUnit + `WebApplicationFactory`)
-- ✅ GitHub Actions CI: tests plus a container build on every push and PR
+- ✅ GitHub Actions CI: tests (including a PostgreSQL migration check) plus a container build on every push and PR
 - ✅ Ready-to-run HTTP request collection (`InventoryTrackerApi.http`)
 
 ---
@@ -44,7 +44,7 @@ The project intentionally follows production-style practices rather than the sho
 | Runtime | .NET 10 / ASP.NET Core 10 |
 | API style | Controllers + `[ApiController]` |
 | Data access | Entity Framework Core 10 |
-| Database | SQLite |
+| Database | PostgreSQL 17 |
 | Identity | ASP.NET Core Identity (`IdentityCore`) |
 | Auth | JWT bearer tokens (HS256) |
 | Caching | `IMemoryCache` |
@@ -116,7 +116,7 @@ erDiagram
 
 `InventoryItem.OrderId` is nullable. Deleting an order does **not** delete its items; the foreign key is configured with `ON DELETE SET NULL`, so the items are released back into inventory.
 
-Identity adds the standard `AspNetUsers`, `AspNetRoles`, and related tables.
+Identity adds the standard `AspNetUsers`, `AspNetRoles`, and related tables. The EF Core model uses snake_case naming conventions, so the domain tables are `orders` and `inventory_items`; Identity's tables keep their conventional names.
 
 ---
 
@@ -125,6 +125,7 @@ Identity adds the standard `AspNetUsers`, `AspNetRoles`, and related tables.
 ### Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- A PostgreSQL 17 server (or Docker)
 - The EF Core CLI tool:
 
 ```bash
@@ -149,13 +150,39 @@ dotnet user-secrets set "Jwt:Key" "$(openssl rand -base64 48)"
 
 > The key must be at least 256 bits (32 bytes) because tokens are signed with HS256.
 
-### 3. Create the database
+### 3. Start PostgreSQL and create the database
+
+The default connection string in `appsettings.json` expects PostgreSQL on
+`localhost:5432` with a database named `inventory`:
+
+```text
+Host=localhost;Port=5432;Database=inventory;Username=postgres;Password=
+```
+
+Start one with Docker, or point the connection string at your own server:
+
+```bash
+docker run --rm -d --name inventorytracker-db \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=inventory \
+  -p 5432:5432 \
+  postgres:17-alpine
+```
+
+Then apply the migrations:
 
 ```bash
 dotnet ef database update --project src/InventoryTrackerApi
 ```
 
-This creates `src/InventoryTrackerApi/inventorytracker.db` (git-ignored) and applies all migrations.
+The schema lives in PostgreSQL; there is no local database file. If your server
+requires a password, put it in user secrets instead of `appsettings.json`:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:InventoryTrackerApi" \
+  "Host=localhost;Port=5432;Database=inventory;Username=postgres;Password=<password>" \
+  --project src/InventoryTrackerApi
+```
 
 ### 4. Run the API
 
@@ -180,6 +207,8 @@ dotnet test
 
 The test project boots the real API in memory with `WebApplicationFactory` and gives every test its own SQLite in-memory database. It does not need the dev database, your user secrets, or a running server. The suite covers authentication, role-based authorization, validation, pagination, and cache invalidation — including order deletion releasing its items.
 
+One additional test is opt-in: set `TEST_POSTGRES_CONNECTION` to run the migrations against a real PostgreSQL database. CI sets it, so the provider path is verified on every push.
+
 To run only the test project:
 
 ```bash
@@ -192,10 +221,10 @@ dotnet test tests/InventoryTrackerApi.Tests/InventoryTrackerApi.Tests.csproj
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request to `dev` and `main`. It has two jobs:
 
-1. **Build and test** — checks out the repo, installs the .NET 10 SDK, restores, builds in `Release`, and runs the test suite. The TRX results are uploaded as a workflow artifact.
+1. **Build and test** — checks out the repo, installs the .NET 10 SDK, restores, builds in `Release`, and runs the test suite. The job also starts a `postgres:17-alpine` service, and the migration test applies every migration to it. The TRX results are uploaded as a workflow artifact.
 2. **Build container image** — after the tests pass, runs `docker build` to prove the `Dockerfile` still produces a working image from the `src/` layout.
 
-The tests need no external services: each one runs against its own SQLite in-memory database, so the job finishes in well under a minute.
+The API tests use private SQLite in-memory databases; only the migration test talks to PostgreSQL.
 
 Superseded runs on the same branch are cancelled automatically.
 
@@ -203,15 +232,16 @@ Superseded runs on the same branch are cancelled automatically.
 
 ## Run with Docker
 
-The `Dockerfile` is a multi-stage build: an SDK stage restores and publishes the app, and a smaller ASP.NET runtime image runs it. SQLite data lives in `/data`, mapped to the `inventory-data` named volume.
+The `Dockerfile` is a multi-stage build: an SDK stage restores and publishes the app, and a smaller ASP.NET runtime image runs it. Compose starts two services: the API and a `postgres:17-alpine` database whose data lives in the `pgdata` named volume.
 
 ### With Compose
 
-1. Create your environment file and set a signing key:
+1. Create your environment file and fill in the values:
 
 ```bash
 cp .env.example .env
-# edit .env and set JWT_KEY (or run: openssl rand -base64 48)
+# edit .env and set JWT_KEY and POSTGRES_PASSWORD
+# (generate a key with: openssl rand -base64 48)
 ```
 
 2. Build and start:
@@ -222,16 +252,20 @@ docker compose up --build
 
 The API is available at **http://localhost:8080**.
 
-The container sets `Database__MigrateOnStartup=true`, so a fresh volume gets the schema automatically. The database survives `docker compose down` / `up`; run `docker compose down -v` to delete the volume and start over.
+The `db` service has a `pg_isready` healthcheck, and the API waits for it before starting. The container sets `Database__MigrateOnStartup=true`, so the first start applies all migrations to the fresh database. Data survives `docker compose down` / `up`; run `docker compose down -v` to delete the volume and start over.
+
+To create an admin at startup instead of registering one, set `SEED_ADMIN_ENABLED=true` and fill in `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` in `.env`.
 
 ### Without Compose
+
+Compose is the supported path because it starts PostgreSQL for you. If you run the image directly, supply your own PostgreSQL connection string:
 
 ```bash
 docker build -t inventorytracker-api .
 docker run -d --name inventorytracker-api \
   -p 8080:8080 \
   -e Jwt__Key="<at-least-32-character-key>" \
-  -v inventory-data:/data \
+  -e ConnectionStrings__InventoryTrackerApi="Host=<host>;Port=5432;Database=inventory;Username=<user>;Password=<password>" \
   inventorytracker-api
 ```
 
@@ -244,7 +278,10 @@ docker run -d --name inventorytracker-api \
 ```json
 {
   "ConnectionStrings": {
-    "InventoryTrackerApi": "Data Source=inventorytracker.db"
+    "InventoryTrackerApi": "Host=localhost;Port=5432;Database=inventory;Username=postgres;Password="
+  },
+  "Database": {
+    "MigrateOnStartup": false
   },
   "Jwt": {
     "Issuer": "InventoryTrackerApi",
@@ -256,11 +293,15 @@ docker run -d --name inventorytracker-api \
 
 | Setting | Purpose |
 |---|---|
-| `ConnectionStrings:InventoryTrackerApi` | SQLite connection string |
+| `ConnectionStrings:InventoryTrackerApi` | PostgreSQL connection string |
 | `Database:MigrateOnStartup` | Apply migrations at startup (default `false`; enabled in Docker) |
 | `Jwt:Issuer` / `Jwt:Audience` | Token validation values |
 | `Jwt:ExpiryMinutes` | Token lifetime (default 60) |
 | `Jwt:Key` | **User secret**, never committed |
+| `Seed:Admin:Enabled` | Create/promote an admin at startup (default `false`) |
+| `Seed:Admin:UserName` / `Seed:Admin:Password` / `Seed:Admin:Email` | Admin credentials for the seeder (`Password` required when enabled) |
+
+Environment variables override JSON configuration: `Jwt__Key`, `ConnectionStrings__InventoryTrackerApi`, `Database__MigrateOnStartup`, `Seed__Admin__Enabled`, and so on.
 
 ---
 
@@ -372,7 +413,7 @@ Create request:
 }
 ```
 
-`datePlaced` is optional and defaults to the current UTC time.
+`datePlaced` is optional and defaults to the current UTC time. When supplied, it must include a timezone offset (for example `2024-06-01T10:00:00Z`); an offset-less value returns `400 Bad Request`.
 
 > **Important:** order creation only accepts **new** items. Supplying a non-zero `itemId` returns `400 Bad Request`, because orders must not silently attach existing inventory rows.
 
@@ -393,21 +434,28 @@ Order response:
 
 ## Becoming an Admin
 
-The API seeds the `Admin` and `User` roles at startup and promotes the account named **`testuser`** to `Admin` if it exists.
-
-1. Register `testuser` through `/api/auth/register`.
-2. Restart the API so the startup seeder runs again.
-3. Log in as `testuser`.
-
-Because roles are embedded in the JWT at login time, you must **log in again** after a role change to receive a token with the updated claims.
+The API seeds the `Admin` and `User` roles at startup. To get an admin account
+on a fresh database, enable the config-gated admin seed:
 
 ```bash
-# Register the account
-curl -X POST http://localhost:5105/api/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"testuser","email":"testuser@example.com","password":"Test@1234"}'
+dotnet user-secrets set "Seed:Admin:Enabled" "true"  --project src/InventoryTrackerApi
+dotnet user-secrets set "Seed:Admin:UserName" "testuser" --project src/InventoryTrackerApi
+dotnet user-secrets set "Seed:Admin:Password" "Test@1234" --project src/InventoryTrackerApi
+dotnet user-secrets set "Seed:Admin:Email" "testuser@example.com" --project src/InventoryTrackerApi
+```
 
-# Restart the API here, then log in
+The seeder creates the user if it is missing and assigns the `Admin` role,
+so it works before the first request and does not require a restart. It is
+disabled by default and only runs when `Seed:Admin:Enabled` is `true`. In
+Docker, set `SEED_ADMIN_ENABLED=true` and the matching `SEED_ADMIN_*` values.
+
+Registration always assigns the `User` role; the seed is the intended way to
+bootstrap an administrator.
+
+Because roles are embedded in the JWT at login time, you must **log in again**
+after a role change to receive a token with the updated claims.
+
+```bash
 TOKEN=$(curl -s -X POST http://localhost:5105/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"testuser","password":"Test@1234"}' \
@@ -425,6 +473,9 @@ curl http://localhost:5105/api/inventory \
 A few decisions are worth calling out:
 
 - **`AddIdentityCore` instead of `AddIdentity`.** `AddIdentity` wires cookie authentication, which is unnecessary for a token-based API. `IdentityCore` + `SignInManager` + EF stores keeps Identity's user/role management while JWT bearer remains the default scheme.
+- **PostgreSQL with snake_case naming.** The app uses `Npgsql` and `EFCore.NamingConventions`, so the domain tables are `orders` / `inventory_items` with snake_case columns. Migrations are generated for PostgreSQL and are provider-specific.
+- **Config-gated admin seed.** The startup seeder only creates an admin when `Seed:Admin:Enabled` is true; there is no hardcoded username and no restart is needed.
+- **UTC-normalised order dates.** `datePlaced` must include an offset; the API rejects `Kind=Unspecified` values because PostgreSQL's `timestamp with time zone` cannot store them unambiguously.
 - **Roles travel in the token.** `TokenService` adds a `Role` claim per assigned role. Authorization never hits the database on each request.
 - **Order creation accepts new items only.** This keeps the relationship unambiguous and prevents clients from repurposing inventory rows through the order endpoint.
 - **Database-level `SET NULL`.** Deleting an order releases its items in the database, which also works with `ExecuteDeleteAsync` (a bulk delete that bypasses the change tracker).
@@ -444,7 +495,7 @@ This is a learning project, so the scope is deliberately focused:
 - `IMemoryCache` is per-process; a distributed cache such as Redis would be needed to scale out.
 - No refresh tokens or token revocation list.
 - No rate limiting or request throttling.
-- SQLite is used for simplicity; the EF Core model can target SQL Server or PostgreSQL with a provider change.
+- Migrations are generated for PostgreSQL only. SQLite is still used for the test suite via `EnsureCreated`, which bypasses migrations.
 - CI runs tests and builds the image, but there is no automated deployment or registry push.
 
 ---
